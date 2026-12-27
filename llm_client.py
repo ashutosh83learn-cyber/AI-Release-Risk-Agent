@@ -2,61 +2,68 @@ import os
 
 from dotenv import load_dotenv
 from ollama import Client
+from groq import Groq
 
-
-# Load configuration from .env
 load_dotenv()
+
+
+# Shared system instructions
+SYSTEM_PROMPT = (
+    "You are an experienced Director of Quality Engineering. "
+    "Analyze software release risks using only the evidence provided. "
+    "Do not invent metrics, defects, incidents, or business impacts. "
+    "Distinguish confirmed facts from possible impacts. "
+    "Do not automatically approve releases."
+)
+
+
+def get_llm_config():
+    """
+    Read the configured LLM provider and model.
+    """
+
+    provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+    model = os.getenv("LLM_MODEL", "qwen2.5:1.5b").strip()
+
+    return provider, model
+
 
 def check_llm_readiness() -> dict:
     """
-    Check whether the configured LLM provider
-    is available before generating an assessment.
+    Check whether the configured LLM provider is available.
+
+    This is a lightweight preflight check.
+    It does not guarantee successful inference.
     """
 
-    provider = os.getenv(
-        "LLM_PROVIDER", "ollama"
-    ).lower()
-
-    model = os.getenv(
-        "LLM_MODEL", "qwen2.5:1.5b"
-    )
+    provider, model = get_llm_config()
 
     if provider == "ollama":
-
         try:
             client = Client(
                 host="http://localhost:11434",
                 timeout=10
             )
 
-            # Check whether Ollama server is responding
             models_response = client.list()
 
-            # Extract downloaded model names
             available_models = [
                 item.model
                 for item in models_response.models
             ]
 
-            # Check whether our selected model exists
             if model not in available_models:
-
                 return {
                     "ready": False,
-                    "message": (
-                        f"Model '{model}' is not available locally."
-                    )
+                    "message": f"Ollama model '{model}' is not available."
                 }
 
             return {
                 "ready": True,
-                "message": (
-                    f"Ollama is available. Model '{model}' found."
-                )
+                "message": f"Ollama is available. Model '{model}' found."
             }
 
         except Exception as error:
-
             return {
                 "ready": False,
                 "message": (
@@ -65,42 +72,67 @@ def check_llm_readiness() -> dict:
                 )
             }
 
+    elif provider == "groq":
+
+        api_key = os.getenv("GROQ_API_KEY")
+
+        if not api_key:
+            return {
+                "ready": False,
+                "message": "GROQ_API_KEY is missing."
+            }
+
+        try:
+            client = Groq(
+                api_key=api_key,
+                timeout=15
+            )
+
+            models_response = client.models.list()
+
+            available_models = [
+                item.id
+                for item in models_response.data
+            ]
+
+            if model not in available_models:
+                return {
+                    "ready": False,
+                    "message": f"Groq model '{model}' is not available."
+                }
+
+            return {
+                "ready": True,
+                "message": f"Groq is available. Model '{model}' found."
+            }
+
+        except Exception as error:
+            return {
+                "ready": False,
+                "message": (
+                    "Unable to connect to Groq: "
+                    + type(error).__name__
+                )
+            }
+
     return {
         "ready": False,
-        "message": (
-            f"Readiness check not implemented "
-            f"for provider '{provider}'."
-        )
+        "message": f"Unsupported LLM provider: {provider}"
     }
+
 
 def generate_ai_analysis(prompt: str) -> str:
     """
-    Generate AI analysis using the configured LLM provider.
-
-    The calling application does not need to know
-    which provider is being used.
+    Generate AI analysis using the configured provider.
     """
 
-    provider = os.getenv("LLM_PROVIDER", "ollama").lower()
-    model = os.getenv("LLM_MODEL", "qwen2.5:1.5b")
+    provider, model = get_llm_config()
 
     if provider == "ollama":
         return generate_with_ollama(prompt, model)
 
-    elif provider == "openai":
-        raise NotImplementedError(
-            "OpenAI integration will be added later."
-        )
-
-    elif provider == "gemini":
-        raise NotImplementedError(
-            "Gemini integration will be added later."
-        )
-
     elif provider == "groq":
-        raise NotImplementedError(
-            "Groq integration will be added later."
-        )
+        return generate_with_groq(prompt, model)
 
     else:
         raise ValueError(
@@ -110,7 +142,7 @@ def generate_ai_analysis(prompt: str) -> str:
 
 def generate_with_ollama(prompt: str, model: str) -> str:
     """
-    Generate text using a locally running Ollama model.
+    Generate analysis using local Ollama.
     """
 
     client = Client(
@@ -123,15 +155,7 @@ def generate_with_ollama(prompt: str, model: str) -> str:
         messages=[
             {
                 "role": "system",
-                "content": (
-                    "You are an experienced Director "
-                    "of Quality Engineering. "
-                    "Analyze software release risks using "
-                    "only the evidence provided. "
-                    "Do not invent metrics, defects, "
-                    "incidents, or business impacts. "
-                    "Do not automatically approve releases."
-                )
+                "content": SYSTEM_PROMPT
             },
             {
                 "role": "user",
@@ -146,55 +170,80 @@ def generate_with_ollama(prompt: str, model: str) -> str:
         keep_alive=0
     )
 
-    return response.message.content or ""
+    content = response.message.content or ""
+
+    if not content.strip():
+        raise ValueError("Ollama returned an empty response.")
+
+    return content
 
 
-# Test the provider independently
+def generate_with_groq(prompt: str, model: str) -> str:
+    """
+    Generate analysis using Groq Cloud.
+    """
+
+    api_key = os.getenv("GROQ_API_KEY")
+
+    if not api_key:
+        raise ValueError("GROQ_API_KEY is missing.")
+
+    client = Groq(
+        api_key=api_key,
+        timeout=120
+    )
+
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        temperature=0.2,
+        max_completion_tokens=1000
+    )
+
+    content = response.choices[0].message.content or ""
+
+    if not content.strip():
+        raise ValueError("Groq returned an empty response.")
+
+    return content
+
+
 if __name__ == "__main__":
 
-    test_prompt = """
-You are assisting a Director of Quality Engineering.
+    provider, model = get_llm_config()
 
-Analyze the following release metrics:
+    print("Configured provider:", provider)
+    print("Configured model:", model)
 
-- Test Pass Rate: 85%
-- Open Critical Defects: 2
-- Open High-Severity Defects: 8
-- Automation Coverage: 65%
-- Production Incidents: 4
+    readiness = check_llm_readiness()
 
-Identify exactly THREE release quality concerns.
+    print("LLM Readiness:", readiness)
 
-For each concern provide:
+    if readiness["ready"]:
 
-1. Evidence:
-   Reference the supplied metric.
+        test_prompt = (
+            "Identify three important software release risks. "
+            "For each risk, suggest one mitigation action. "
+            "Keep the response concise."
+        )
 
-2. Potential Impact:
-   Explain what could happen.
-   Do not present hypothetical impacts as confirmed facts.
+        try:
+            result = generate_ai_analysis(test_prompt)
 
-3. Immediate Mitigation:
-   Recommend one practical action before release.
+            print("\nAI RESPONSE")
+            print("-----------")
+            print(result)
 
-Rules:
-- Do not invent additional metrics.
-- Do not recommend 100% automation coverage.
-- Do not assume security breaches or financial losses.
-- Do not independently approve the release.
-- Keep the complete response under 250 words.
-"""
-
-    print("Connecting to configured LLM provider...")
-
-    try:
-        result = generate_ai_analysis(test_prompt)
-
-        print("\nAI RELEASE RISK ANALYSIS")
-        print("------------------------")
-        print(result)
-
-    except Exception as error:
-        print("\nLLM CONNECTION FAILED")
-        print("Error type:", type(error).__name__)
-        print("Error:", str(error))
+        except Exception as error:
+            print("\nLLM GENERATION FAILED")
+            print("Error type:", type(error).__name__)
+            print("Error:", str(error))
