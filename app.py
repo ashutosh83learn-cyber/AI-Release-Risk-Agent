@@ -1,5 +1,6 @@
 import streamlit as st
 from langgraph_workflow import run_release_assessment
+import re
 
 st.set_page_config(
     page_title="AI Release Risk Assessment",
@@ -94,38 +95,45 @@ if st.button("Assess Release Risk", type="primary"):
 
         st.write("**AI Review Status:**", result["ai_status"])
 
-        st.markdown(result["ai_analysis"])
+        formatted_analysis = re.sub(
+    r"<br\s*/?>",
+    "\n\n",
+    result["ai_analysis"],
+    flags=re.IGNORECASE
+)
 
-                # AI Quality Gate Results
-        st.divider()
+    st.markdown(formatted_analysis)
 
-        st.subheader("AI Quality Gate Results")
+    # AI Quality Gate Results
+    st.divider()
 
-        validation_status = result["validation_status"]
+    st.subheader("AI Quality Gate Results")
 
-        st.write("**Validation Status:**", validation_status)
+    validation_status = result["validation_status"]
 
-        if validation_status == "FLAGGED_FOR_REVIEW":
+    st.write("**Validation Status:**", validation_status)
+
+    if validation_status == "FLAGGED_FOR_REVIEW":
             st.error(
                 "Potential issues detected in the AI-generated report."
             )
 
-        elif validation_status == "NO_RULE_VIOLATIONS_DETECTED":
+    elif validation_status == "NO_RULE_VIOLATIONS_DETECTED":
             st.warning(
                 "No known rule violations detected. "
                 "Human review is still required."
             )
 
-        else:
-            st.info(
-                "AI validation was not completed."
-            )
+    else:
+        st.info(
+            "AI validation was not completed."
+        )
 
-        if result["validation_findings"]:
-            st.write("**Validation Findings:**")
+    if result["validation_findings"]:
+        st.write("**Validation Findings:**")
 
-            for issue in result["validation_findings"]:
-                st.write(f"⚠️ {issue}")
+        for issue in result["validation_findings"]:
+            st.write(f"⚠️ {issue}")
 
     score_col, level_col = st.columns(2)
 
