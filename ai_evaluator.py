@@ -92,6 +92,73 @@ def evaluate_ai_response(metrics: dict, ai_response: str) -> dict:
             "requested executive assessment."
         )
 
+    # CHECK: Incorrect critical journey failure counts
+    if all(
+        field in metrics
+        for field in [
+            "total_critical_journeys",
+            "critical_journeys_failed"
+        ]
+    ):
+        total = metrics["total_critical_journeys"]
+        actual_failed = metrics["critical_journeys_failed"]
+
+        patterns = [
+            r"(\d+)\s+of\s+(\d+)\s+critical\s+journeys\s+failed",
+            r"(\d+)\s+critical\s+journeys\s+failed",
+        ]
+
+        for pattern in patterns:
+            matches = re.finditer(pattern, response)
+
+            for match in matches:
+                reported_failed = int(match.group(1))
+
+                if reported_failed != actual_failed:
+                    issues.append(
+                        "Incorrect critical journey failure count: "
+                        f"AI reported {reported_failed}, "
+                        f"but input data shows {actual_failed}."
+                    )
+                    break
+
+            else:
+                continue
+
+            break
+
+    # CHECK: Incorrect total failed test count
+    if "failed_tests" in metrics:
+
+        actual_failed = metrics["failed_tests"]
+
+        failure_patterns = [
+            r"(\d+)\s+tests\s+failed",
+            r"(\d+)\s+failed\s+tests",
+        ]
+
+        for pattern in failure_patterns:
+
+            matches = re.finditer(pattern, response)
+
+            for match in matches:
+                reported_failed = int(match.group(1))
+
+                if reported_failed != actual_failed:
+                    issues.append(
+                        "Incorrect failed test count: "
+                        f"AI reported {reported_failed} failed tests, "
+                        f"but input data shows {actual_failed}. "
+                        "Blocked and not-executed tests must "
+                        "remain separate from failed tests."
+                    )
+                    break
+
+            else:
+                continue
+
+            break
+
     # Final validation result
     if issues:
         status = "FLAGGED_FOR_REVIEW"
