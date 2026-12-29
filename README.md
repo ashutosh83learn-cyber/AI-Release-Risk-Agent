@@ -1,85 +1,200 @@
 # AI Release Risk Assessment Agent
 
-A portfolio prototype exploring how deterministic Quality Engineering rules, LangGraph orchestration, and a local language model can support release-risk discussions.
+An AI-assisted Quality Engineering prototype designed to support software release risk assessment and governance discussions.
 
-> **Prototype only.** The risk index is illustrative, not a calibrated probability of production failure. AI output is an unapproved draft and must be reviewed before executive distribution.
+The application combines deterministic risk evaluation, LangGraph workflow orchestration, and LLM-generated executive analysis.
 
-## What it does
+> This is a portfolio prototype. Its assessments are advisory and do not constitute production release approval.
 
-- Collects five release metrics in a Streamlit dashboard.
-- Validates inputs and calculates a provisional risk index using Python rules.
-- Routes LOW, MEDIUM, and HIGH assessments through LangGraph.
-- Optionally generates an executive draft using Qwen 2.5 1.5B via local Ollama.
-- Checks provider readiness and preserves the deterministic result if the model is unavailable.
-- Applies a limited, rule-based AI Quality Gate and displays its findings.
+## Business Problem
 
-## Architecture
+Release decisions depend on multiple quality indicators, including test execution results, business-critical functionality, unresolved defects, and production incidents.
 
-1. **Streamlit (`app.py`)**: collects metrics and displays the assessment.
-2. **LangGraph (`langgraph_workflow.py`)**: invokes risk scoring, selects the risk branch, checks LLM readiness, and optionally invokes generation and evaluation.
-3. **Risk Engine (`risk_engine.py`)**: validates metrics, calculates the provisional score, and returns findings.
-4. **LLM abstraction (`llm_client.py`)**: selects the configured provider; currently only local Ollama is implemented.
-5. **Ollama + Qwen**: generates narrative analysis, not the risk score.
-6. **AI evaluator (`ai_evaluator.py`)**: flags selected known errors; it is not a comprehensive factual verifier.
+Reviewing these indicators and preparing leadership-level assessments can require considerable manual effort.
 
-## Current risk rules
+This project explores how AI-assisted workflows can help consolidate release evidence, identify governance concerns, and prepare executive assessment drafts.
 
-| Input | Provisional contribution |
+## Solution Architecture
+
+| Component | Responsibility |
 |---|---|
-| Test pass rate | `round(100 - test_pass_rate)` |
-| At least one open critical defect | +30 |
-| More than five open high-severity defects | +20 |
-| Automation coverage below 70% | +15 |
-| More than three production incidents in the last 30 days | +10 |
+| Streamlit | Dashboard for entering release metrics and reviewing assessments |
+| Python Risk Engine | Input validation, metric calculations, and governance rules |
+| LangGraph | Workflow orchestration and conditional routing |
+| LLM Client | Configurable interface for AI model providers |
+| Groq Cloud | Hosted LLM inference |
+| Ollama + Qwen | Optional local LLM inference |
+| AI Quality Gate | Rule-based checks for selected AI-generated errors |
+| Pytest | Automated validation |
 
-Contributions are summed and capped at 100. Classification: **LOW** 0–39, **MEDIUM** 40–69, **HIGH** 70–100.
+## Version 2: Key Capabilities
 
-For illustrative inputs of 85% pass rate, 2 critical defects, 8 high-severity defects, 65% automation coverage, and 4 recent incidents, the index is **90/100 (HIGH)**. These weights and thresholds have **not** been validated against historical outcomes. In particular, pass rate is not test coverage, and automation coverage alone does not establish release readiness.
+### Test Execution
 
-## Run locally (Windows / PowerShell)
+Captures:
+- Planned tests
+- Passed tests
+- Failed tests
+- Blocked tests
+- Not-executed tests
 
-Prerequisites: Python, Ollama, and a downloaded `qwen2.5:1.5b` model.
+Automatically calculates:
+- Execution coverage
+- Test pass rate
+- Test failure rate
+
+### Test Coverage
+
+Captures:
+- Requirements in release scope
+- Requirements covered by tests
+- Critical business journeys
+- Passed and failed critical journeys
+
+Automatically calculates requirements coverage, critical journey coverage, and untested critical journeys.
+
+### Defect Assessment
+
+Captures unresolved defects by severity and identifies release-blocking defects separately.
+
+Release-blocking defects are not double-counted in the total open defect count.
+
+### Production Stability
+
+Captures recent production incidents, including critical and high-severity incidents.
+
+### Release Governance
+
+Version 2 separates assessment findings into:
+
+**Mandatory Governance Gates**
+- Unresolved release-blocking defects
+- Failed critical business journeys
+- Untested critical business journeys
+
+**Supporting Risk Indicators**
+- Failed, blocked, and unexecuted tests
+- Open defects
+- Coverage gaps
+- Recent production incidents
+
+The application produces one of three governance statuses:
+
+- `INCOMPLETE_EVIDENCE`
+- `ESCALATION_REQUIRED`
+- `NO_MANDATORY_GATES_TRIGGERED`
+
+These statuses support governance discussions. They do not automatically approve or reject a release.
+
+## AI-Assisted Analysis
+
+When AI analysis is enabled, the application:
+
+1. Evaluates release evidence using Python rules.
+2. Uses LangGraph to select the governance workflow.
+3. Checks LLM availability.
+4. Sends the assessment evidence to the configured model.
+5. Generates an executive analysis draft.
+6. Evaluates selected AI-generated statements using the AI Quality Gate.
+
+The LLM does not determine release approval.
+
+## AI Quality Gate
+
+The AI Quality Gate checks selected known problems, including:
+
+- Confusion between test pass rate and test coverage
+- Unsupported universal automation targets
+- Selected unsupported security claims
+- Incorrect critical journey failure counts
+- Incorrect failed-test counts
+- Missing report sections
+
+The evaluator is rule-based and does not detect every possible hallucination.
+
+`NO_RULE_VIOLATIONS_DETECTED` does not establish factual accuracy.
+
+AI-generated reports require human review before executive distribution.
+
+## Running the Application Locally
+
+### Prerequisites
+
+- Python
+- Project dependencies from `requirements.txt`
+- Groq API access or a local Ollama installation
+
+### Installation
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-ollama pull qwen2.5:1.5b
+```
+
+### Groq Configuration
+
+Create a local `.env` file:
+
+```dotenv
+LLM_PROVIDER=groq
+LLM_MODEL=openai/gpt-oss-20b
+GROQ_API_KEY=your_api_key
+```
+
+Never commit API keys to GitHub.
+
+### Run Version 2
+
+```powershell
+python -m streamlit run app_v2.py
+```
+
+### Run Version 1
+
+```powershell
 python -m streamlit run app.py
 ```
 
-If `requirements.txt` has not yet been generated, create it from the working virtual environment with `python -m pip freeze > requirements.txt`, then review it before committing.
+For local Ollama inference, configure the provider as `ollama`, select an installed model, and ensure the Ollama service is running.
 
-Create a local `.env` (never commit it):
+## Automated Testing
 
-```dotenv
-LLM_PROVIDER=ollama
-LLM_MODEL=qwen2.5:1.5b
-```
-
-Ensure Ollama is running before enabling AI analysis. Leave the AI checkbox off to run deterministic assessment only. The local LLM client requests model unloading after inference (`keep_alive=0`).
-
-## Tests
+Execute:
 
 ```powershell
 python -m pytest -v
 ```
 
-The developer reported **10 passing tests** across the risk engine and focused evaluator checks. These tests verify selected implementation behaviors, not business calibration or comprehensive LLM accuracy.
+The Version 2 development branch has completed 24 passing automated tests covering selected risk-engine and AI-evaluator behaviors.
 
-## Limitations
+Passing tests do not establish that every AI-generated statement is accurate.
 
-- The risk index uses illustrative thresholds and is **not** a probability of release failure or a release-approval decision.
-- Five aggregate inputs omit blocked/not-executed tests, business-critical journey coverage, defect impact, and incident severity.
-- The regex-based Quality Gate detects only selected wording patterns. `NO_RULE_VIOLATIONS_DETECTED` does **not** mean the report is factually correct.
-- LLM narratives may contain unsupported claims and require human review.
-- The current application is local-first; remote Streamlit hosting will not automatically reach Ollama on a user's laptop.
-- No implemented human approval workflow, enterprise authentication, or durable audit trail in V1.
+## Version 1 vs Version 2
 
-## Possible next steps (outside V1)
+| Capability | Version 1 | Version 2 |
+|---|---|---|
+| Release inputs | Five aggregate metrics | Detailed release evidence |
+| Test pass rate | Manual percentage | Automatically calculated |
+| Automation coverage | Primary risk input | Replaced by execution and business coverage |
+| Risk assessment | Provisional numerical index | Governance gates and supporting indicators |
+| LangGraph routing | LOW / MEDIUM / HIGH | Governance status |
+| AI-generated analysis | Supported | Supported |
+| AI Quality Gate | Basic checks | Additional count-validation checks |
 
-Detailed execution statuses, business-impact-based release gates, historical calibration, stronger AI evaluation, authenticated review workflows, and enterprise integrations.
+## Known Limitations
 
-## Portfolio note
+- Governance rules are prototype policies, not universal industry standards.
+- The assessment has not been calibrated against historical release outcomes.
+- Nonfunctional testing evidence is not comprehensively captured.
+- The AI Quality Gate performs selected rule-based checks, not complete factual verification.
+- Human review is required before executive distribution.
+- Enterprise authentication, approval workflows, and durable audit records are not implemented.
 
-This project demonstrates an engineering approach to AI-assisted quality governance: separating rule-based calculations from LLM narratives, exposing model-provider boundaries, handling model unavailability, and testing known AI-output failure modes. It is not presented as a production-ready release governance system.
+## Project Status
+
+Version 1 is published as a working prototype.
+
+Version 2 is under development and has been validated locally using synthetic release data.
+
+The project demonstrates an approach to combining Quality Engineering governance principles with AI-assisted analysis while keeping deterministic decisions separate from LLM-generated explanations.
